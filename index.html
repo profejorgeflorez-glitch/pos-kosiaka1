@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kosiaka · Punto de venta</title>
+<style>
+  :root {
+    --ink: #1c1b1f;
+    --muted: #6b6a70;
+    --paper: #ffffff;
+    --bg: #f1f2f4;
+    --line: #dcdde1;
+    --red: #c4281c;
+    --red-dark: #9d1f15;
+    --green: #1f7a3d;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+    font-size: 16px;
+  }
+  button { font: inherit; cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 3px solid #1a73e8; outline-offset: 2px; }
+
+  .app { display: grid; grid-template-columns: 1fr 400px; height: 100vh; }
+  .left { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
+  .right { background: var(--paper); border-left: 1px solid var(--line); display: flex; flex-direction: column; height: 100vh; }
+
+  header.top {
+    background: var(--red); color: #fff; padding: 10px 16px;
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  }
+  header.top h1 { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: .3px; }
+  header.top .status { font-size: 13px; opacity: .92; margin-left: auto; }
+  header.top button {
+    background: rgba(255,255,255,.18); color: #fff; border: 1px solid rgba(255,255,255,.5);
+    border-radius: 8px; padding: 6px 12px; font-size: 14px;
+  }
+  header.top button:hover { background: rgba(255,255,255,.3); }
+
+  .tools { padding: 10px 16px 6px; background: var(--paper); border-bottom: 1px solid var(--line); }
+  .search {
+    width: 100%; padding: 11px 14px; font-size: 17px; border: 2px solid var(--line);
+    border-radius: 10px; background: #fafafa;
+  }
+  .search:focus { border-color: var(--red); outline: none; background: #fff; }
+  .cats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-bottom: 6px; }
+  .cat {
+    border: 1px solid var(--line); background: #fff; border-radius: 999px;
+    padding: 7px 14px; font-size: 15px; color: var(--ink);
+  }
+  .cat.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+  .banner { margin: 10px 16px 0; padding: 10px 14px; border-radius: 8px; font-size: 14px; }
+  .banner.warn { background: #fff4d6; border: 1px solid #e6c15a; }
+  .banner.err { background: #fde4e1; border: 1px solid #e59a93; }
+
+  .grid {
+    flex: 1; overflow-y: auto; padding: 14px 16px 24px;
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 10px; align-content: start;
+  }
+  .prod {
+    background: var(--paper); border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px; text-align: left; display: flex; flex-direction: column; gap: 4px;
+    min-height: 92px; color: var(--ink);
+  }
+  .prod:hover { border-color: var(--red); }
+  .prod:active { background: #fdecea; }
+  .prod .n { font-weight: 700; font-size: 16px; line-height: 1.2; }
+  .prod .d { font-size: 12.5px; color: var(--muted); line-height: 1.3;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .prod .p { margin-top: auto; font-weight: 800; color: var(--red); font-size: 17px; }
+  .empty { grid-column: 1 / -1; color: var(--muted); padding: 30px 0; text-align: center; }
+
+  .cart-head { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; }
+  .cart-head h2 { margin: 0; font-size: 18px; }
+  .cart-head button { margin-left: auto; background: none; border: none; color: var(--red); font-size: 14px; text-decoration: underline; }
+  .cart-list { flex: 1; overflow-y: auto; padding: 8px 12px; }
+  .cart-empty { color: var(--muted); text-align: center; padding: 40px 10px; }
+  .line { border-bottom: 1px solid var(--line); padding: 10px 4px; }
+  .line .row1 { display: flex; gap: 8px; align-items: flex-start; }
+  .line .nm { flex: 1; font-weight: 600; line-height: 1.25; }
+  .line .amt { font-weight: 700; white-space: nowrap; }
+  .line .row2 { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  .qty { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .qty button { width: 38px; height: 36px; border: none; background: #f4f4f6; font-size: 20px; }
+  .qty button:active { background: #e3e3e7; }
+  .qty span { min-width: 34px; text-align: center; font-weight: 700; }
+  .note { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; }
+  .del { background: none; border: none; color: var(--muted); font-size: 22px; width: 34px; height: 36px; }
+  .del:hover { color: var(--red); }
+
+  .cart-foot { border-top: 1px solid var(--line); padding: 14px 16px 16px; }
+  .total { display: flex; justify-content: space-between; align-items: baseline; font-size: 18px; margin-bottom: 12px; }
+  .total strong { font-size: 30px; }
+  .btn-print {
+    width: 100%; padding: 16px; font-size: 19px; font-weight: 800; color: #fff;
+    background: var(--red); border: none; border-radius: 12px;
+  }
+  .btn-print:hover { background: var(--red-dark); }
+  .btn-print:disabled { background: #c9c9cd; cursor: not-allowed; }
+
+  .modal-back {
+    position: fixed; inset: 0; background: rgba(20,20,25,.55);
+    display: none; align-items: center; justify-content: center; padding: 16px; z-index: 10;
+  }
+  .modal-back.on { display: flex; }
+  .modal { background: #fff; border-radius: 14px; padding: 22px; width: 100%; max-width: 420px; }
+  .modal h3 { margin: 0 0 6px; font-size: 20px; }
+  .modal p { margin: 0 0 14px; color: var(--muted); }
+  .modal label { display: block; font-weight: 600; margin-bottom: 6px; }
+  .modal input[type=text] { width: 100%; padding: 13px; font-size: 20px; border: 2px solid var(--line); border-radius: 10px; }
+  .modal input[type=text]:focus { border-color: var(--red); outline: none; }
+  .modal .err { color: var(--red); font-size: 14px; min-height: 20px; margin-top: 6px; }
+  .modal .actions { display: flex; gap: 10px; margin-top: 12px; }
+  .modal .actions button { flex: 1; padding: 13px; font-size: 17px; font-weight: 700; border-radius: 10px; border: 1px solid var(--line); background: #fff; }
+  .modal .actions .go { background: var(--red); color: #fff; border-color: var(--red); }
+  .modal .actions .ok { background: var(--green); color: #fff; border-color: var(--green); }
+
+  #ticket { display: none; }
+
+  @media (max-width: 860px) {
+    .app { grid-template-columns: 1fr; height: auto; }
+    .left, .right { height: auto; }
+    .grid { max-height: 60vh; }
+    .right { border-left: none; border-top: 1px solid var(--line); }
+  }
+
+  /* ---------- Tiquete 80 mm ---------- */
+  @page { size: 80mm auto; margin: 0; }
+  @media print {
+    html, body { height: auto; background: #fff; }
+    .app, .modal-back { display: none !important; }
+    #ticket {
+      display: block; width: 72mm; margin: 0; padding: 3mm 2mm 6mm;
+      font-family: "Courier New", Consolas, monospace; font-size: 13px; line-height: 1.25;
+      color: #000; font-weight: 700;
+    }
+    #ticket .c { text-align: center; }
+    #ticket .big { font-size: 22px; font-weight: 900; }
+    #ticket .cli { font-size: 19px; font-weight: 900; margin: 4px 0; word-break: break-word; }
+    #ticket hr { border: none; border-top: 2px dashed #000; margin: 6px 0; }
+    #ticket .it { display: flex; gap: 6px; justify-content: space-between; margin-top: 5px; }
+    #ticket .it .l { flex: 1; word-break: break-word; }
+    #ticket .it .r { white-space: nowrap; }
+    #ticket .nt { padding-left: 14px; font-size: 12px; font-weight: 700; }
+    #ticket .tot { display: flex; justify-content: space-between; font-size: 19px; font-weight: 900; margin-top: 4px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <section class="left">
+    <header class="top">
+      <h1>Kosiaka · Punto de venta</h1>
+      <span class="status" id="status">Cargando menú…</span>
+      <button id="reload" type="button">Actualizar menú</button>
+    </header>
+    <div class="tools">
+      <input id="search" class="search" type="search" placeholder="Buscar producto (ej: perro, jugo, pizza)" autocomplete="off">
+      <div class="cats" id="cats"></div>
+    </div>
+    <div id="banner"></div>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <aside class="right">
+    <div class="cart-head">
+      <h2>Pedido</h2>
+      <button id="clear" type="button">Vaciar</button>
+    </div>
+    <div class="cart-list" id="cart"></div>
+    <div class="cart-foot">
+      <div class="total"><span>Total</span><strong id="total">$0</strong></div>
+      <button class="btn-print" id="print" type="button" disabled>Imprimir pedido</button>
+    </div>
+  </aside>
+</div>
+
+<div class="modal-back" id="modalName">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mnTitle">
+    <h3 id="mnTitle">¿A nombre de quién es el pedido?</h3>
+    <p id="mnSum"></p>
+    <label for="custName">Nombre del cliente</label>
+    <input id="custName" type="text" maxlength="40" autocomplete="off">
+    <div class="err" id="nameErr"></div>
+    <div class="actions">
+      <button type="button" id="mnCancel">Cancelar</button>
+      <button type="button" id="mnGo" class="go">Imprimir</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-back" id="modalDone">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mdTitle">
+    <h3 id="mdTitle">¿Se imprimió bien?</h3>
+    <p id="mdSum"></p>
+    <div class="actions">
+      <button type="button" id="mdBack">Volver al pedido</button>
+      <button type="button" id="mdOk" class="ok">Sí, pedido nuevo</button>
+    </div>
+  </div>
+</div>
+
+<div id="ticket" aria-hidden="true"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  // Enlace del Google Sheets publicado (pestaña Menu, formato CSV)
+  var CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRwkFxfThwwIMrXCtqD0wEE0ZEssotYBcBH3S7O8XTP2S8HXqxyRaKXJ70rRsx1fRPpJWaigcES98Ae/pub?gid=362956041&single=true&output=csv";
+  var LS_MENU = "kosiaka_menu_csv";
+  var LS_MENU_TIME = "kosiaka_menu_time";
+  var LS_COUNTER = "kosiaka_counter";
+
+  var products = [];
+  var categories = [];
+  var activeCat = null;
+  var cart = [];            // {pid, qty, note}
+  var ticketNo = null;      // número del pedido actual (se asigna al imprimir)
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  function store(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+
+  function money(n) { return "$" + String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, "."); }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function norm(s) { return String(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
+
+  // ---------- CSV ----------
+  function parseCSV(text) {
+    var rows = [], row = [], cur = "", q = false, i, c;
+    for (i = 0; i < text.length; i++) {
+      c = text[i];
+      if (q) {
+        if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else { q = false; } }
+        else cur += c;
+      } else if (c === '"') q = true;
+      else if (c === ",") { row.push(cur); cur = ""; }
+      else if (c === "\n" || c === "\r") {
+        if (c === "\r" && text[i + 1] === "\n") i++;
+        row.push(cur); cur = "";
+        if (row.length > 1 || row[0] !== "") rows.push(row);
+        row = [];
+      } else cur += c;
+    }
+    row.push(cur);
+    if (row.length > 1 || row[0] !== "") rows.push(row);
+    return rows;
+  }
+
+  // El Sheets entrega "17.000" (punto de miles): se dejan solo los dígitos.
+  function parsePrice(s) {
+    var d = String(s || "").replace(/[^0-9]/g, "");
+    return d ? parseInt(d, 10) : NaN;
+  }
+
+  function buildMenu(csv) {
+    var rows = parseCSV(csv);
+    if (rows.length < 2) throw new Error("La hoja está vacía");
+    var head = rows[0].map(function (h) { return norm(h).trim(); });
+    var ix = {};
+    ["categoria", "producto", "descripcion", "precio", "activo", "orden"].forEach(function (k) { ix[k] = head.indexOf(k); });
+    if (ix.producto < 0 || ix.precio < 0) throw new Error("Faltan las columnas producto y precio");
+    var list = [];
+    rows.slice(1).forEach(function (r, n) {
+      var name = (r[ix.producto] || "").trim();
+      var price = parsePrice(r[ix.precio]);
+      var act = ix.activo >= 0 ? norm(r[ix.activo] || "").trim() : "si";
+      if (!name || isNaN(price)) return;
+      if (act !== "si") return;
+      var ord = ix.orden >= 0 ? parseInt(r[ix.orden], 10) : NaN;
+      list.push({
+        cat: ((ix.categoria >= 0 ? r[ix.categoria] : "") || "Otros").trim() || "Otros",
+        name: name,
+        desc: ((ix.descripcion >= 0 ? r[ix.descripcion] : "") || "").trim(),
+        price: price,
+        ord: isNaN(ord) ? 100000 + n : ord
+      });
+    });
+    list.sort(function (a, b) { return a.ord - b.ord; });
+    list.forEach(function (p, i) { p.id = i; });
+    return list;
+  }
+
+  function applyMenu(csv) {
+    products = buildMenu(csv);
+    var seen = {};
+    categories = [];
+    products.forEach(function (p) { if (!seen[p.cat]) { seen[p.cat] = 1; categories.push(p.cat); } });
+    if (!activeCat || categories.indexOf(activeCat) < 0) activeCat = categories[0] || null;
+    // El pedido en curso se rearma con los productos que sigan existiendo (por nombre y precio)
+    cart = cart.map(function (l) {
+      var old = l.snap;
+      var match = products.filter(function (p) { return p.name === old.name && p.price === old.price; })[0];
+      return match ? { pid: match.id, qty: l.qty, note: l.note, snap: { name: match.name, price: match.price } } : null;
+    }).filter(Boolean);
+    renderCats(); renderGrid(); renderCart();
+  }
+
+  function showBanner(kind, msg) {
+    $("banner").innerHTML = msg ? '<div class="banner ' + kind + '">' + esc(msg) + "</div>" : "";
+  }
+
+  function fmtTime(d) {
+    return d.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
+  }
+
+  function fetchMenu() {
+    $("status").textContent = "Actualizando menú…";
+    var url = CSV_URL + (CSV_URL.indexOf("?") > -1 ? "&" : "?") + "_=" + Date.now();
+    return fetch(url)
+      .then(function (r) { if (!r.ok) throw new Error("Error " + r.status); return r.text(); })
+      .then(function (csv) {
+        applyMenu(csv);
+        store(LS_MENU, csv); store(LS_MENU_TIME, String(Date.now()));
+        showBanner("", "");
+        $("status").textContent = products.length + " productos · actualizado " + fmtTime(new Date());
+      })
+      .catch(function (err) {
+        var saved = load(LS_MENU);
+        if (saved) {
+          try {
+            applyMenu(saved);
+            var t = new Date(parseInt(load(LS_MENU_TIME) || "0", 10));
+            showBanner("warn", "No se pudo actualizar el menú (¿sin internet?). Usando el último menú guardado de las " + fmtTime(t) + ".");
+            $("status").textContent = products.length + " productos · menú guardado";
+            return;
+          } catch (e) {}
+        }
+        showBanner("err", "No se pudo cargar el menú: " + err.message + ". Revisa el internet y pulsa «Actualizar menú».");
+        $("status").textContent = "Sin menú";
+      });
+  }
+
+  // ---------- Menú en pantalla ----------
+  function renderCats() {
+    $("cats").innerHTML = categories.map(function (c) {
+      return '<button type="button" class="cat' + (c === activeCat ? " on" : "") + '" data-cat="' + esc(c) + '">' + esc(c) + "</button>";
+    }).join("");
+  }
+
+  function renderGrid() {
+    var q = norm($("search").value).trim();
+    var list = q
+      ? products.filter(function (p) { return norm(p.name + " " + p.desc + " " + p.cat).indexOf(q) > -1; })
+      : products.filter(function (p) { return p.cat === activeCat; });
+    $("grid").innerHTML = list.length
+      ? list.map(function (p) {
+          return '<button type="button" class="prod" data-id="' + p.id + '">' +
+            '<span class="n">' + esc(p.name) + "</span>" +
+            (p.desc ? '<span class="d">' + esc(p.desc) + "</span>" : "") +
+            '<span class="p">' + money(p.price) + "</span></button>";
+        }).join("")
+      : '<div class="empty">No hay productos para mostrar.</div>';
+  }
+
+  // ---------- Pedido ----------
+  function total() {
+    return cart.reduce(function (s, l) { return s + products[l.pid].price * l.qty; }, 0);
+  }
+
+  function renderCart() {
+    if (!cart.length) {
+      $("cart").innerHTML = '<div class="cart-empty">Toca un producto para agregarlo al pedido.</div>';
+    } else {
+      $("cart").innerHTML = cart.map(function (l, i) {
+        var p = products[l.pid];
+        return '<div class="line" data-i="' + i + '">' +
+          '<div class="row1"><div class="nm">' + esc(p.name) + '</div><div class="amt">' + money(p.price * l.qty) + "</div></div>" +
+          '<div class="row2">' +
+            '<div class="qty"><button type="button" data-act="minus" aria-label="Quitar uno">−</button><span>' + l.qty + '</span><button type="button" data-act="plus" aria-label="Agregar uno">+</button></div>' +
+            '<input class="note" type="text" data-act="note" placeholder="Nota (ej: sin cebolla)" value="' + esc(l.note) + '" maxlength="80">' +
+            '<button type="button" class="del" data-act="del" aria-label="Eliminar">×</button>' +
+          "</div></div>";
+      }).join("");
+    }
+    $("total").textContent = money(total());
+    $("print").disabled = !cart.length;
+  }
+
+  function addProduct(id) {
+    var l = cart.filter(function (x) { return x.pid === id && !x.note; })[0];
+    if (l) l.qty++;
+    else cart.push({ pid: id, qty: 1, note: "", snap: { name: products[id].name, price: products[id].price } });
+    ticketNo = null;
+    renderCart();
+    var c = $("cart"); c.scrollTop = c.scrollHeight;
+  }
+
+  function newOrder() {
+    cart = []; ticketNo = null;
+    $("search").value = "";
+    renderGrid(); renderCart();
+  }
+
+  // ---------- Tiquete ----------
+  function nextNumber() {
+    var today = new Date().toISOString().slice(0, 10);
+    var raw = load(LS_COUNTER), d = null, n = 0;
+    if (raw) { try { d = JSON.parse(raw); } catch (e) {} }
+    if (d && d.day === today) n = d.n;
+    n++;
+    store(LS_COUNTER, JSON.stringify({ day: today, n: n }));
+    return n;
+  }
+
+  function buildTicket(name) {
+    var now = new Date();
+    var date = now.toLocaleDateString("es-CO", { day: "2-digit", month: "2-digit", year: "numeric" }) + " " + fmtTime(now);
+    var units = cart.reduce(function (s, l) { return s + l.qty; }, 0);
+    var items = cart.map(function (l) {
+      var p = products[l.pid];
+      return '<div class="it"><div class="l">' + l.qty + " x " + esc(p.name) + '</div><div class="r">' + money(p.price * l.qty) + "</div></div>" +
+        (l.note ? '<div class="nt">» ' + esc(l.note) + "</div>" : "");
+    }).join("");
+    $("ticket").innerHTML =
+      '<div class="c big">KOSIAKA</div>' +
+      '<div class="c">Pedido #' + ticketNo + "</div>" +
+      '<div class="c">' + esc(date) + "</div><hr>" +
+      '<div class="cli">Cliente: ' + esc(name) + "</div><hr>" +
+      items + "<hr>" +
+      '<div>' + units + (units === 1 ? " producto" : " productos") + "</div>" +
+      '<div class="tot"><span>TOTAL</span><span>' + money(total()) + "</span></div>";
+  }
+
+  function summary() {
+    var units = cart.reduce(function (s, l) { return s + l.qty; }, 0);
+    return units + (units === 1 ? " producto" : " productos") + " · " + money(total());
+  }
+
+  // ---------- Eventos ----------
+  $("cats").addEventListener("click", function (e) {
+    var b = e.target.closest(".cat"); if (!b) return;
+    activeCat = b.getAttribute("data-cat");
+    $("search").value = "";
+    renderCats(); renderGrid();
+  });
+  $("search").addEventListener("input", renderGrid);
+  $("grid").addEventListener("click", function (e) {
+    var b = e.target.closest(".prod"); if (!b) return;
+    addProduct(parseInt(b.getAttribute("data-id"), 10));
+  });
+
+  $("cart").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-act]"); if (!b) return;
+    var line = b.closest(".line"); var i = parseInt(line.getAttribute("data-i"), 10);
+    var act = b.getAttribute("data-act");
+    if (act === "plus") cart[i].qty++;
+    else if (act === "minus") { cart[i].qty--; if (cart[i].qty <= 0) cart.splice(i, 1); }
+    else if (act === "del") cart.splice(i, 1);
+    ticketNo = null;
+    renderCart();
+  });
+  $("cart").addEventListener("input", function (e) {
+    var t = e.target;
+    if (t.getAttribute("data-act") !== "note") return;
+    var i = parseInt(t.closest(".line").getAttribute("data-i"), 10);
+    cart[i].note = t.value;
+  });
+
+  $("clear").addEventListener("click", function () {
+    if (!cart.length) return;
+    if (window.confirm("¿Vaciar el pedido?")) newOrder();
+  });
+  $("reload").addEventListener("click", fetchMenu);
+
+  // Pedir nombre → imprimir
+  $("print").addEventListener("click", function () {
+    if (!cart.length) return;
+    $("mnSum").textContent = summary();
+    $("nameErr").textContent = "";
+    $("modalName").classList.add("on");
+    setTimeout(function () { $("custName").focus(); $("custName").select(); }, 30);
+  });
+  $("mnCancel").addEventListener("click", function () { $("modalName").classList.remove("on"); });
+  $("custName").addEventListener("keydown", function (e) { if (e.key === "Enter") $("mnGo").click(); });
+
+  $("mnGo").addEventListener("click", function () {
+    var name = $("custName").value.trim();
+    if (!name) { $("nameErr").textContent = "Escribe el nombre del cliente."; $("custName").focus(); return; }
+    if (ticketNo === null) ticketNo = nextNumber();
+    buildTicket(name);
+    $("modalName").classList.remove("on");
+    setTimeout(function () {
+      window.print();
+      $("mdSum").textContent = "Pedido #" + ticketNo + " de " + name + " · " + summary();
+      $("modalDone").classList.add("on");
+    }, 60);
+  });
+
+  $("mdBack").addEventListener("click", function () { $("modalDone").classList.remove("on"); });
+  $("mdOk").addEventListener("click", function () {
+    $("modalDone").classList.remove("on");
+    $("custName").value = "";
+    newOrder();
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") { $("modalName").classList.remove("on"); }
+  });
+
+  renderCart();
+  fetchMenu();
+})();
+</script>
+</body>
+</html>
