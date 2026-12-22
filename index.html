@@ -125,6 +125,8 @@
   .pagos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 4px; }
   .pagos button { padding: 12px; font-size: 16px; font-weight: 700; border-radius: 10px; border: 2px solid var(--line); background: #fff; }
   .pagos button.on { background: var(--red); border-color: var(--red); color: #fff; }
+  .pagos button:disabled { opacity: .35; cursor: not-allowed; }
+  #billetes { margin-bottom: 8px; }
   .modal .sep { margin-top: 14px; }
   #cambio { font-size: 20px; font-weight: 800; min-height: 28px; margin-top: 8px; }
   #pend:empty { display: none; }
@@ -201,13 +203,15 @@
     <label class="sep">¿Cómo paga?</label>
     <div class="pagos" id="pagos">
       <button type="button" data-pago="Efectivo">Efectivo</button>
-      <button type="button" data-pago="Nequi">Nequi</button>
-      <button type="button" data-pago="Bancolombia">Bancolombia</button>
-      <button type="button" data-pago="Llave">Llave</button>
+      <button type="button" data-pago="Transferencia">Transferencia</button>
     </div>
     <div id="cajaPaga" hidden>
-      <label class="sep" for="pagaCon">¿Con cuánto paga? (vacío = exacto)</label>
-      <input id="pagaCon" type="text" inputmode="numeric" maxlength="11" autocomplete="off" placeholder="Ej: 50.000">
+      <label class="sep" for="pagaCon">¿Con cuánto paga? (opcional)</label>
+      <div class="pagos" id="billetes">
+        <button type="button" data-v="50000">$50.000</button>
+        <button type="button" data-v="100000">$100.000</button>
+      </div>
+      <input id="pagaCon" type="text" inputmode="numeric" maxlength="11" autocomplete="off" placeholder="Otro valor, o déjalo vacío">
       <div id="cambio"></div>
     </div>
     <div class="err" id="nameErr"></div>
@@ -475,7 +479,7 @@
       origen: "punto-venta",
       id: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10),
       marca: Date.now(), consecutivo: "P" + ticketNo, cliente: name, entrega: "Punto de venta",
-      pago: pago, paga_con: pago === "Efectivo" ? (pagaCon() || total()) : 0,
+      pago: pago, paga_con: pago === "Efectivo" ? pagaCon() : 0,
       subtotal: total(), domicilio: 0, total: total(),
       items: cart.map(function (l) {
         var p = products[l.pid];
@@ -492,6 +496,11 @@
       b.setAttribute("aria-pressed", b.getAttribute("data-pago") === pago);
     });
     $("cajaPaga").hidden = pago !== "Efectivo";
+    Array.prototype.forEach.call($("billetes").children, function (b) {
+      var v = +b.getAttribute("data-v");
+      b.disabled = v < total();
+      b.classList.toggle("on", v === pagaCon());
+    });
     var dif = pagaCon() - total();
     $("cambio").textContent = !pagaCon() ? "" : dif < 0 ? "Faltan " + money(-dif) : "Devuelta: " + money(dif);
   }
@@ -586,6 +595,14 @@
   $("pagaCon").addEventListener("input", function () {
     var n = pagaCon();
     this.value = n ? money(n).slice(1) : "";
+    pintarPago();
+  });
+  // Tocar otra vez el mismo billete lo quita
+  $("billetes").addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) return;
+    var v = +b.getAttribute("data-v");
+    $("pagaCon").value = v === pagaCon() ? "" : money(v).slice(1);
+    $("nameErr").textContent = "";
     pintarPago();
   });
   $("pagos").addEventListener("click", function (e) {
