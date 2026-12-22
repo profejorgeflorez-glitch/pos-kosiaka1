@@ -122,6 +122,14 @@
   .modal .actions .go { background: var(--red); color: #fff; border-color: var(--red); }
   .modal .actions .ok { background: var(--green); color: #fff; border-color: var(--green); }
 
+  .pagos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 4px; }
+  .pagos button { padding: 12px; font-size: 16px; font-weight: 700; border-radius: 10px; border: 2px solid var(--line); background: #fff; }
+  .pagos button.on { background: var(--red); border-color: var(--red); color: #fff; }
+  .modal .sep { margin-top: 14px; }
+  #cambio { font-size: 20px; font-weight: 800; min-height: 28px; margin-top: 8px; }
+  #pend:empty { display: none; }
+  #pend { background: #fff3cd; color: #6b4e00; font-weight: 700; padding: 8px 12px; border-radius: 8px; margin-bottom: 10px; font-size: 14px; }
+
   #ticket { display: none; }
 
   @media (max-width: 860px) {
@@ -177,6 +185,7 @@
     </div>
     <div class="cart-list" id="cart"></div>
     <div class="cart-foot">
+      <div id="pend" role="status"></div>
       <div class="total"><span>Total</span><strong id="total">$0</strong></div>
       <button class="btn-print" id="print" type="button" disabled>Imprimir pedido</button>
     </div>
@@ -189,6 +198,18 @@
     <p id="mnSum"></p>
     <label for="custName">Nombre del cliente</label>
     <input id="custName" type="text" maxlength="40" autocomplete="off">
+    <label class="sep">¿Cómo paga?</label>
+    <div class="pagos" id="pagos">
+      <button type="button" data-pago="Efectivo">Efectivo</button>
+      <button type="button" data-pago="Nequi">Nequi</button>
+      <button type="button" data-pago="Bancolombia">Bancolombia</button>
+      <button type="button" data-pago="Llave">Llave</button>
+    </div>
+    <div id="cajaPaga" hidden>
+      <label class="sep" for="pagaCon">¿Con cuánto paga? (vacío = exacto)</label>
+      <input id="pagaCon" type="text" inputmode="numeric" maxlength="11" autocomplete="off" placeholder="Ej: 50.000">
+      <div id="cambio"></div>
+    </div>
     <div class="err" id="nameErr"></div>
     <div class="actions">
       <button type="button" id="mnCancel">Cancelar</button>
@@ -219,6 +240,11 @@
   var LS_MENU = "kosiaka_menu_csv";
   var LS_MENU_TIME = "kosiaka_menu_time";
   var LS_COUNTER = "kosiaka_counter";
+
+  // Hoja "Pedidos Kosiaka": aquí se guarda cada venta
+  var REGISTRO = "https://script.google.com/macros/s/AKfycby-kSNs5T7eISWXSrxWZKhLzTH7b3DlCUTbI60J5U54u8bA8uCt13wtounNiC4d9VZo/exec";
+  var LS_PEND = "kosiaka_ventas_pendientes";   // ventas que aún no han llegado a la hoja
+  var LS_IMPRESA = "kosiaka_venta_impresa";    // venta impresa que aún no confirman
 
   var products = [];
   var categories = [];
@@ -406,9 +432,75 @@
     renderGrid(); renderCart();
   }
 
+  // ---------- Guardar ventas en la hoja ----------
+  var pago = "", venta = null, enviando = false, hojaLista = false;
+
+  function leer(k, vacio) { try { return JSON.parse(load(k)) || vacio; } catch (e) { return vacio; } }
+  function pintarPendientes() {
+    var n = leer(LS_PEND, []).length;
+    $("pend").textContent = n ? (n === 1 ? "1 venta" : n + " ventas") + " por guardar en la hoja. Se reintenta solo." : "";
+  }
+  function encolar(v) {
+    var l = leer(LS_PEND, []);
+    if (!l.some(function (x) { return x.id === v.id; })) l.push(v);
+    store(LS_PEND, JSON.stringify(l));
+    store(LS_IMPRESA, "null");
+    enviarPendientes();
+  }
+  function pedir(url, opc) {
+    var c = new AbortController(), t = setTimeout(function () { c.abort(); }, 25000);
+    opc = opc || {}; opc.signal = c.signal;
+    return fetch(url, opc).then(function (r) { return r.json(); }).finally(function () { clearTimeout(t); });
+  }
+  // Envía de a una; solo la borra de este PC cuando la hoja confirma que la guardó
+  function enviarPendientes() {
+    var v = leer(LS_PEND, [])[0];
+    if (enviando || !v) { if (!enviando) pintarPendientes(); return; }
+    enviando = true;
+    var lista = hojaLista ? Promise.resolve() : pedir(REGISTRO + "?t=" + Date.now()).then(function (r) {
+      if (!(r.version >= 3)) throw new Error("La hoja todavía tiene el código anterior");
+      hojaLista = true;
+    });
+    lista.then(function () { return pedir(REGISTRO, { method: "POST", body: JSON.stringify(v) }); })
+      .then(function (r) {
+        if (!r.ok) throw new Error(r.error);
+        store(LS_PEND, JSON.stringify(leer(LS_PEND, []).filter(function (x) { return x.id !== v.id; })));
+        return true;
+      })
+      .catch(function (e) { console.warn("Venta pendiente:", e.message); return false; })
+      .then(function (bien) { enviando = false; pintarPendientes(); if (bien) enviarPendientes(); });
+  }
+  function armarVenta(name) {
+    return {
+      origen: "punto-venta",
+      id: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10),
+      marca: Date.now(), consecutivo: "P" + ticketNo, cliente: name, entrega: "Punto de venta",
+      pago: pago, paga_con: pago === "Efectivo" ? (pagaCon() || total()) : 0,
+      subtotal: total(), domicilio: 0, total: total(),
+      items: cart.map(function (l) {
+        var p = products[l.pid];
+        return { producto: p.name, cantidad: l.qty, precio: p.price, nota: l.note.trim() };
+      })
+    };
+  }
+
+  // ---------- Pago y devuelta ----------
+  function pagaCon() { return parseInt($("pagaCon").value.replace(/\D/g, ""), 10) || 0; }
+  function pintarPago() {
+    Array.prototype.forEach.call($("pagos").children, function (b) {
+      b.classList.toggle("on", b.getAttribute("data-pago") === pago);
+      b.setAttribute("aria-pressed", b.getAttribute("data-pago") === pago);
+    });
+    $("cajaPaga").hidden = pago !== "Efectivo";
+    var dif = pagaCon() - total();
+    $("cambio").textContent = !pagaCon() ? "" : dif < 0 ? "Faltan " + money(-dif) : "Devuelta: " + money(dif);
+  }
+
   // ---------- Tiquete ----------
+  // El número se reinicia a las 4 de la mañana, no a mitad del turno
   function nextNumber() {
-    var today = new Date().toISOString().slice(0, 10);
+    var d0 = new Date(Date.now() - 4 * 3600 * 1000);
+    var today = d0.getFullYear() + "-" + (d0.getMonth() + 1) + "-" + d0.getDate();
     var raw = load(LS_COUNTER), d = null, n = 0;
     if (raw) { try { d = JSON.parse(raw); } catch (e) {} }
     if (d && d.day === today) n = d.n;
@@ -428,12 +520,14 @@
     }).join("");
     $("ticket").innerHTML =
       '<div class="c big">KOSIAKA</div>' +
-      '<div class="c">Pedido #' + ticketNo + "</div>" +
+      '<div class="c">Pedido P' + ticketNo + "</div>" +
       '<div class="c">' + esc(date) + "</div><hr>" +
       '<div class="cli">Cliente: ' + esc(name) + "</div><hr>" +
       items + "<hr>" +
       '<div>' + units + (units === 1 ? " producto" : " productos") + "</div>" +
-      '<div class="tot"><span>TOTAL</span><span>' + money(total()) + "</span></div>";
+      '<div class="tot"><span>TOTAL</span><span>' + money(total()) + "</span></div>" +
+      "<div>Pago: " + esc(pago) + "</div>" +
+      (pago === "Efectivo" && pagaCon() ? "<div>Paga con: " + money(pagaCon()) + '</div><div class="tot"><span>DEVUELTA</span><span>' + money(pagaCon() - total()) + "</span></div>" : "");
   }
 
   function summary() {
@@ -482,29 +576,51 @@
     if (!cart.length) return;
     $("mnSum").textContent = summary();
     $("nameErr").textContent = "";
+    pintarPago();
     $("modalName").classList.add("on");
     setTimeout(function () { $("custName").focus(); $("custName").select(); }, 30);
   });
   $("mnCancel").addEventListener("click", function () { $("modalName").classList.remove("on"); });
   $("custName").addEventListener("keydown", function (e) { if (e.key === "Enter") $("mnGo").click(); });
+  $("pagaCon").addEventListener("keydown", function (e) { if (e.key === "Enter") $("mnGo").click(); });
+  $("pagaCon").addEventListener("input", function () {
+    var n = pagaCon();
+    this.value = n ? money(n).slice(1) : "";
+    pintarPago();
+  });
+  $("pagos").addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) return;
+    pago = b.getAttribute("data-pago");
+    $("nameErr").textContent = "";
+    pintarPago();
+    if (pago === "Efectivo") $("pagaCon").focus();
+  });
 
   $("mnGo").addEventListener("click", function () {
     var name = $("custName").value.trim();
     if (!name) { $("nameErr").textContent = "Escribe el nombre del cliente."; $("custName").focus(); return; }
+    if (!pago) { $("nameErr").textContent = "Elige cómo paga."; return; }
+    if (pago === "Efectivo" && pagaCon() && pagaCon() < total()) { $("nameErr").textContent = "Con ese valor no alcanza."; $("pagaCon").focus(); return; }
     if (ticketNo === null) ticketNo = nextNumber();
     buildTicket(name);
+    venta = armarVenta(name);
+    store(LS_IMPRESA, JSON.stringify(venta));
     $("modalName").classList.remove("on");
     setTimeout(function () {
       window.print();
-      $("mdSum").textContent = "Pedido #" + ticketNo + " de " + name + " · " + summary();
+      $("mdSum").textContent = "Pedido P" + ticketNo + " de " + name + " · " + summary();
       $("modalDone").classList.add("on");
     }, 60);
   });
 
-  $("mdBack").addEventListener("click", function () { $("modalDone").classList.remove("on"); });
+  $("mdBack").addEventListener("click", function () {
+    venta = null; store(LS_IMPRESA, "null");
+    $("modalDone").classList.remove("on");
+  });
   $("mdOk").addEventListener("click", function () {
     $("modalDone").classList.remove("on");
-    $("custName").value = "";
+    if (venta) { encolar(venta); venta = null; }
+    $("custName").value = ""; $("pagaCon").value = ""; pago = "";
     newOrder();
   });
 
@@ -514,6 +630,12 @@
 
   renderCart();
   fetchMenu();
+
+  // Si cerraron la página después de imprimir y sin confirmar, esa venta también se guarda
+  var suelta = leer(LS_IMPRESA, null);
+  if (suelta) encolar(suelta); else enviarPendientes();
+  setInterval(enviarPendientes, 60000);
+  window.addEventListener("online", enviarPendientes);
 })();
 </script>
 </body>
