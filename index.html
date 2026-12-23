@@ -227,7 +227,8 @@
     <h3 id="mdTitle">¿Se imprimió bien?</h3>
     <p id="mdSum"></p>
     <div class="actions">
-      <button type="button" id="mdBack">Volver al pedido</button>
+      <button type="button" id="mdBack">Corregir pedido</button>
+      <button type="button" id="mdAgain">Imprimir otra vez</button>
       <button type="button" id="mdOk" class="ok">Sí, pedido nuevo</button>
     </div>
   </div>
@@ -431,12 +432,14 @@
   }
 
   function newOrder() {
-    cart = []; ticketNo = null;
+    cart = []; ticketNo = null; reemplaza = "";
     $("search").value = "";
     renderGrid(); renderCart();
   }
 
   // ---------- Guardar ventas en la hoja ----------
+  var reemplaza = "";       // tiquete anulado al que reemplaza el pedido actual
+  var reserva = null;       // número P pedido a la hoja: {t, listo: Promise}
   var pago = "", venta = null, enviando = false, hojaLista = false;
 
   function leer(k, vacio) { try { return JSON.parse(load(k)) || vacio; } catch (e) { return vacio; } }
@@ -462,7 +465,7 @@
     if (enviando || !v) { if (!enviando) pintarPendientes(); return; }
     enviando = true;
     var lista = hojaLista ? Promise.resolve() : pedir(REGISTRO + "?t=" + Date.now()).then(function (r) {
-      if (!(r.version >= 3)) throw new Error("La hoja todavía tiene el código anterior");
+      if (!(r.version >= 4)) throw new Error("La hoja todavía tiene el código anterior");
       hojaLista = true;
     });
     lista.then(function () { return pedir(REGISTRO, { method: "POST", body: JSON.stringify(v) }); })
@@ -478,7 +481,7 @@
     return {
       origen: "punto-venta",
       id: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10),
-      marca: Date.now(), consecutivo: "P" + ticketNo, cliente: name, entrega: "Punto de venta",
+      marca: Date.now(), consecutivo: ticketNo, cliente: name, entrega: "Punto de venta",
       pago: pago, paga_con: pago === "Efectivo" ? pagaCon() : 0,
       subtotal: total(), domicilio: 0, total: total(),
       items: cart.map(function (l) {
@@ -518,6 +521,25 @@
     return n;
   }
 
+  // La hoja reparte los P. Se pide al abrir la ventana del nombre, para no demorar la impresión.
+  function reservar() {
+    if (reserva && Date.now() - reserva.t < 10 * 60000) return;
+    var r = reserva = { t: Date.now() };
+    r.listo = pedir(REGISTRO + "?accion=numero&t=" + Date.now())
+      .then(function (x) { return x.consecutivo || null; })
+      .catch(function () { return null; })
+      .then(function (n) { if (!n && reserva === r) reserva = null; return n; });
+  }
+  // Sin internet o si la hoja tarda más de 6 segundos: número S de este computador
+  function pedirNumero() {
+    reservar();
+    var espera = new Promise(function (ok) { setTimeout(function () { ok(null); }, 6000); });
+    return Promise.race([reserva.listo, espera]).then(function (n) {
+      reserva = null;
+      return n || "S" + nextNumber();
+    });
+  }
+
   function buildTicket(name) {
     var now = new Date();
     var date = now.toLocaleDateString("es-CO", { day: "2-digit", month: "2-digit", year: "numeric" }) + " " + fmtTime(now);
@@ -529,7 +551,8 @@
     }).join("");
     $("ticket").innerHTML =
       '<div class="c big">KOSIAKA</div>' +
-      '<div class="c">Pedido P' + ticketNo + "</div>" +
+      '<div class="c">Pedido ' + ticketNo + "</div>" +
+      (reemplaza ? '<div class="c cli">REEMPLAZA AL ' + reemplaza + "</div>" : "") +
       '<div class="c">' + esc(date) + "</div><hr>" +
       '<div class="cli">Cliente: ' + esc(name) + "</div><hr>" +
       items + "<hr>" +
@@ -586,6 +609,7 @@
     $("mnSum").textContent = summary();
     $("nameErr").textContent = "";
     pintarPago();
+    reservar();
     $("modalName").classList.add("on");
     setTimeout(function () { $("custName").focus(); $("custName").select(); }, 30);
   });
@@ -618,31 +642,43 @@
     if (!name) { $("nameErr").textContent = "Escribe el nombre del cliente."; $("custName").focus(); return; }
     if (!pago) { $("nameErr").textContent = "Elige cómo paga."; return; }
     if (pago === "Efectivo" && pagaCon() && pagaCon() < total()) { $("nameErr").textContent = "Con ese valor no alcanza."; $("pagaCon").focus(); return; }
-    if (ticketNo === null) ticketNo = nextNumber();
-    buildTicket(name);
-    venta = armarVenta(name);
-    store(LS_IMPRESA, JSON.stringify(venta));
-    $("modalName").classList.remove("on");
-    setTimeout(function () {
-      window.print();
-      $("mdSum").textContent = "Pedido P" + ticketNo + " de " + name + " · " + summary();
-      $("modalDone").classList.add("on");
-    }, 60);
+    var boton = this;
+    if (boton.disabled) return;
+    boton.disabled = $("mnCancel").disabled = true;
+    boton.textContent = "Un momento…";
+    pedirNumero().then(function (n) {
+      ticketNo = n;
+      buildTicket(name);
+      venta = armarVenta(name);
+      encolar(venta);            // todo tiquete que se imprime queda en la hoja
+      $("modalName").classList.remove("on");
+      $("mdSum").textContent = "Pedido " + ticketNo + " de " + name + " · " + summary();
+      setTimeout(function () { window.print(); $("modalDone").classList.add("on"); }, 60);
+    }).finally(function () {
+      boton.disabled = $("mnCancel").disabled = false;
+      boton.textContent = "Imprimir";
+    });
   });
 
+  // Corregir: el tiquete impreso queda ANULADO y el pedido vuelve a la pantalla
   $("mdBack").addEventListener("click", function () {
-    venta = null; store(LS_IMPRESA, "null");
+    if (venta) {
+      encolar({ accion: "anular", id: "anula-" + venta.id, venta: venta.id });
+      reemplaza = venta.consecutivo;
+      venta = null; ticketNo = null;
+    }
     $("modalDone").classList.remove("on");
   });
+  $("mdAgain").addEventListener("click", function () { window.print(); });
   $("mdOk").addEventListener("click", function () {
     $("modalDone").classList.remove("on");
-    if (venta) { encolar(venta); venta = null; }
+    venta = null;
     $("custName").value = ""; $("pagaCon").value = ""; pago = "";
     newOrder();
   });
 
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") { $("modalName").classList.remove("on"); }
+    if (e.key === "Escape" && !$("mnGo").disabled) { $("modalName").classList.remove("on"); }
   });
 
   renderCart();
